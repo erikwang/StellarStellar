@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StreamTube MP3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        body { background-color: #121212; color: #e5e5e5; }
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(10px); }
+        .song-card:hover { background: rgba(255, 255, 255, 0.1); }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <!-- Header -->
+    <header class="p-6 flex justify-between items-center border-b border-gray-800">
+        <h1 class="text-2xl font-bold text-green-500"><i class="fa-solid fa-compact-disc fa-spin mr-2"></i> StreamTube</h1>
+        <div class="flex gap-2 w-1/2">
+            <input type="text" id="query" placeholder="Search for a song..."
+                class="w-full bg-gray-900 border border-gray-700 rounded-full py-2 px-6 focus:outline-none focus:border-green-500">
+            <button onclick="search()" class="bg-green-500 hover:bg-green-600 text-black font-bold py-2 px-6 rounded-full transition">
+                Search
+            </button>
+        </div>
+    </header>
+
+    <main class="flex flex-1 overflow-hidden">
+        <!-- Search Results -->
+        <section class="flex-1 overflow-y-auto p-6">
+            <h2 class="text-xl font-semibold mb-4">Search Results</h2>
+            <div id="results" class="grid grid-cols-1 gap-4">
+                <p class="text-gray-500">Search for something to start listening...</p>
+            </div>
+        </section>
+
+        <!-- History Sidebar -->
+        <aside class="w-80 border-l border-gray-800 p-6 overflow-y-auto bg-black bg-opacity-30">
+            <h2 class="text-xl font-semibold mb-4"><i class="fa-solid fa-clock-rotate-left mr-2 text-gray-400"></i> History</h2>
+            <div id="history" class="space-y-4">
+                <!-- History items will appear here -->
+            </div>
+        </aside>
+    </main>
+
+    <!-- Player Control Bar -->
+    <footer class="p-4 bg-gray-900 border-t border-gray-800">
+        <div id="now-playing" class="text-sm mb-2 text-green-400 font-medium text-center">Not playing anything</div>
+        <audio id="player" controls class="w-full h-10"></audio>
+    </footer>
+
+    <script>
+        // Load history from LocalStorage on startup
+        let playHistory = JSON.parse(localStorage.getItem('playHistory') || '[]');
+        renderHistory();
+
+        async function search() {
+            const q = document.getElementById('query').value;
+            if(!q) return;
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl"></i></div>';
+
+            try {
+                const res = await fetch(`/search?q=${encodeURIComponent(q)}`);
+                const songs = await res.json();
+
+                resultsDiv.innerHTML = songs.map(s => `
+                    <div class="song-card p-3 rounded-lg flex items-center gap-4 transition group">
+                        <img src="${s.thumbnail}" class="w-16 h-16 rounded object-cover shadow-lg">
+                        <div class="flex-1">
+                            <h3 class="font-bold text-white">${s.title}</h3>
+                            <a href="${s.url}" target="_blank" class="text-xs text-blue-400 hover:underline">
+                                <i class="fa-brands fa-youtube mr-1"></i>View on YouTube
+                            </a>
+                        </div>
+                        <button onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
+                            class="bg-white text-black p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
+                            <i class="fa-solid fa-play"></i>
+                        </button>
+                    </div>
+                `).join('');
+            } catch (e) {
+                resultsDiv.innerHTML = `<p class="text-red-500">Error: ${e.message}</p>`;
+            }
+        }
+
+        function playSong(song) {
+            const player = document.getElementById('player');
+            const status = document.getElementById('now-playing');
+
+            // Set Player
+            player.src = `/stream/${song.id}`;
+            player.play();
+            status.innerHTML = `<i class="fa-solid fa-music mr-2"></i> Now Playing: ${song.title}`;
+
+            // Update History
+            addToHistory(song);
+        }
+
+        function addToHistory(song) {
+            // Remove if already exists (to move to top)
+            playHistory = playHistory.filter(s => s.id !== song.id);
+            // Add to start
+            playHistory.unshift(song);
+            // Keep only last 20
+            if(playHistory.length > 20) playHistory.pop();
+
+            localStorage.setItem('playHistory', JSON.stringify(playHistory));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const historyDiv = document.getElementById('history');
+            if(playHistory.length === 0) {
+                historyDiv.innerHTML = '<p class="text-gray-600 text-sm">No recent tracks</p>';
+                return;
+            }
+
+            historyDiv.innerHTML = playHistory.map(s => `
+                <div class="flex items-center gap-3 p-2 hover:bg-gray-800 rounded cursor-pointer group" onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'>
+                    <img src="${s.thumbnail}" class="w-10 h-10 rounded shadow">
+                    <div class="overflow-hidden">
+                        <p class="text-sm font-medium truncate text-gray-300 group-hover:text-white">${s.title}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+    </script>
+</body>
+</html>
