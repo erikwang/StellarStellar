@@ -76,10 +76,16 @@
                                 <i class="fa-brands fa-youtube mr-1"></i>View on YouTube
                             </a>
                         </div>
-                        <button onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
-                            class="bg-white text-black p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
-                            <i class="fa-solid fa-play"></i>
-                        </button>
+                        <div class="flex gap-2">
+                            <button onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
+                                class="bg-green-500 hover:bg-green-600 text-black p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
+                                <i class="fa-solid fa-play"></i>
+                            </button>
+                            <button onclick='deleteSearchSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
+                                class="bg-red-500 hover:bg-red-600 text-white p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
                     </div>
                 `).join('');
             } catch (e) {
@@ -112,6 +118,38 @@
             renderHistory();
         }
 
+        function deleteHistorySong(songId) {
+            if(!confirm('Remove this song from history?')) return;
+
+            playHistory = playHistory.filter(s => s.id !== songId);
+            localStorage.setItem('playHistory', JSON.stringify(playHistory));
+            renderHistory();
+        }
+
+        async function deleteSearchSong(song) {
+            if(!confirm(`Delete "${song.title}" from library?`)) return;
+
+            try {
+                // The filename might have non-ASCII characters, so we need to handle it properly
+                const filename = song.title + '.mp3';
+                const response = await fetch(`/delete/${encodeURIComponent(filename)}`, {
+                    method: 'DELETE'
+                });
+                const data = await response.json();
+
+                if(data.success) {
+                    alert('Song deleted from library');
+                    // Refresh search results
+                    search();
+                } else {
+                    alert('Error deleting song: ' + data.error);
+                }
+            } catch(error) {
+                console.error('Delete error:', error);
+                alert('Failed to delete song: ' + error.message);
+            }
+        }
+
         function renderHistory() {
             const historyDiv = document.getElementById('history');
             if(playHistory.length === 0) {
@@ -120,11 +158,15 @@
             }
 
             historyDiv.innerHTML = playHistory.map(s => `
-                <div class="flex items-center gap-3 p-2 hover:bg-gray-800 rounded cursor-pointer group" onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'>
-                    <img src="${s.thumbnail}" class="w-10 h-10 rounded shadow">
-                    <div class="overflow-hidden">
+                <div class="flex items-center gap-3 p-2 hover:bg-gray-800 rounded group">
+                    <img src="${s.thumbnail}" class="w-10 h-10 rounded shadow cursor-pointer" onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})' title="Play">
+                    <div class="overflow-hidden flex-1 cursor-pointer" onclick='playSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'>
                         <p class="text-sm font-medium truncate text-gray-300 group-hover:text-white">${s.title}</p>
                     </div>
+                    <button onclick='deleteHistorySong("${s.id}")'
+                        class="bg-red-500 hover:bg-red-600 text-white p-2 rounded opacity-0 group-hover:opacity-100 transition text-xs">
+                        <i class="fa-solid fa-trash"></i>
+                    </button>
                 </div>
             `).join('');
         }
