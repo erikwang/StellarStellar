@@ -26,14 +26,54 @@
                 Search
             </button>
         </div>
+        <a href="/library-ui" target="_blank" class="ml-4 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg transition flex items-center gap-2">
+            <i class="fa-solid fa-folder-open"></i>
+            <span>My Library</span>
+        </a>
     </header>
 
+    <!-- Tabs -->
+    <div class="bg-gray-900 border-b border-gray-800 px-6 py-0">
+        <div class="flex gap-4">
+            <button onclick="switchTab('search')" id="tab-search" class="py-3 px-4 font-medium text-green-500 border-b-2 border-green-500 transition">
+                <i class="fa-solid fa-magnifying-glass mr-2"></i>Search
+            </button>
+            <button onclick="switchTab('url')" id="tab-url" class="py-3 px-4 font-medium text-gray-400 border-b-2 border-transparent hover:text-gray-300 transition">
+                <i class="fa-solid fa-link mr-2"></i>Direct URL
+            </button>
+        </div>
+    </div>
+
     <main class="flex flex-1 overflow-hidden">
-        <!-- Search Results -->
-        <section class="flex-1 overflow-y-auto p-6">
+        <!-- Search Tab -->
+        <section id="search-tab" class="flex-1 overflow-y-auto p-6">
             <h2 class="text-xl font-semibold mb-4">Search Results</h2>
             <div id="results" class="grid grid-cols-1 gap-4">
                 <p class="text-gray-500">Search for something to start listening...</p>
+            </div>
+        </section>
+
+        <!-- Direct URL Tab -->
+        <section id="url-tab" class="hidden flex-1 overflow-y-auto p-6">
+            <h2 class="text-xl font-semibold mb-4">Download from YouTube URL</h2>
+            <div class="max-w-2xl">
+                <div class="glass p-6 rounded-lg mb-6">
+                    <label class="block text-gray-300 mb-3">Enter YouTube URL:</label>
+                    <div class="flex gap-3 mb-4">
+                        <input type="text" id="youtube-url" placeholder="Paste YouTube link (https://youtube.com/watch?v=... or https://youtu.be/...)"
+                            class="flex-1 bg-gray-900 border border-gray-700 rounded-lg py-3 px-4 focus:outline-none focus:border-green-500">
+                        <button onclick="searchVideoFromUrl()" class="bg-green-500 hover:bg-green-600 text-black font-bold py-3 px-6 rounded-lg transition">
+                            <i class="fa-solid fa-search mr-2"></i>Search
+                        </button>
+                    </div>
+                    <p class="text-sm text-gray-400">
+                        <i class="fa-solid fa-info-circle mr-2"></i>Supported URL formats:<br>
+                        • https://youtube.com/watch?v=dQw4w9WgXcQ<br>
+                        • https://youtu.be/dQw4w9WgXcQ<br>
+                        • Video ID: dQw4w9WgXcQ
+                    </p>
+                </div>
+                <div id="url-result" class="text-gray-500"></div>
             </div>
         </section>
 
@@ -55,19 +95,369 @@
     <script>
         // Load history from LocalStorage on startup
         let playHistory = JSON.parse(localStorage.getItem('playHistory') || '[]');
+        let currentUrlVideo = null; // Store the current video for URL search
         renderHistory();
+        
+        // Load downloaded videos on startup
+        loadDownloadedVideos();
 
-        async function search() {
-            const q = document.getElementById('query').value;
-            if(!q) return;
-            const resultsDiv = document.getElementById('results');
-            resultsDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl"></i></div>';
+        function switchTab(tabName) {
+            // Hide all tabs
+            document.getElementById('search-tab').classList.add('hidden');
+            document.getElementById('url-tab').classList.add('hidden');
+            
+            // Remove active state from all tabs
+            document.getElementById('tab-search').classList.remove('text-green-500', 'border-green-500');
+            document.getElementById('tab-search').classList.add('text-gray-400', 'border-transparent');
+            document.getElementById('tab-url').classList.remove('text-green-500', 'border-green-500');
+            document.getElementById('tab-url').classList.add('text-gray-400', 'border-transparent');
+            
+            // Show selected tab
+            if (tabName === 'search') {
+                document.getElementById('search-tab').classList.remove('hidden');
+                document.getElementById('tab-search').classList.remove('text-gray-400', 'border-transparent');
+                document.getElementById('tab-search').classList.add('text-green-500', 'border-green-500');
+            } else if (tabName === 'url') {
+                document.getElementById('url-tab').classList.remove('hidden');
+                document.getElementById('tab-url').classList.remove('text-gray-400', 'border-transparent');
+                document.getElementById('tab-url').classList.add('text-green-500', 'border-green-500');
+            }
+        }
+
+        async function searchVideoFromUrl() {
+            const url = document.getElementById('youtube-url').value.trim();
+            if (!url) {
+                alert('Please enter a YouTube URL');
+                return;
+            }
+
+            const resultDiv = document.getElementById('url-result');
+            resultDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl text-green-500"></i><p class="mt-3 text-gray-300">Fetching video info...</p></div>';
 
             try {
-                const res = await fetch(`/search?q=${encodeURIComponent(q)}`);
-                const songs = await res.json();
+                const response = await fetch('/video-info', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ url: url })
+                });
+                
+                if (response.ok) {
+                    const video = await response.json();
+                    currentUrlVideo = video; // Store in variable to avoid encoding issues
+                    
+                    // Format duration
+                    const minutes = Math.floor(video.duration / 60);
+                    const seconds = video.duration % 60;
+                    const durationStr = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+                    
+                    resultDiv.innerHTML = `
+                        <div class="glass rounded-lg p-6 song-card">
+                            <div class="flex gap-4">
+                                <img src="${video.thumbnail}" class="w-24 h-24 rounded object-cover shadow-lg">
+                                <div class="flex-1">
+                                    <h3 class="text-lg font-bold text-white mb-2">${video.title}</h3>
+                                    <p class="text-sm text-gray-400 mb-2">
+                                        <i class="fa-solid fa-clock mr-2"></i>${durationStr}
+                                    </p>
+                                    <a href="${video.url}" target="_blank" class="text-xs text-blue-400 hover:underline">
+                                        <i class="fa-brands fa-youtube mr-1"></i>View on YouTube
+                                    </a>
+                                </div>
+                            </div>
+                            <div class="flex gap-3 mt-6">
+                                <button onclick="confirmDownload()" 
+                                    class="flex-1 bg-green-500 hover:bg-green-600 text-black font-bold py-3 px-6 rounded-lg transition">
+                                    <i class="fa-solid fa-download mr-2"></i>Download as MP3
+                                </button>
+                                <button onclick="clearUrlSearch()" 
+                                    class="flex-1 bg-gray-700 hover:bg-gray-600 text-white font-bold py-3 px-6 rounded-lg transition">
+                                    <i class="fa-solid fa-times mr-2"></i>Cancel
+                                </button>
+                            </div>
+                        </div>
+                        <div id="url-recommendations" class="mt-6"></div>
+                    `;
+                    loadRecommendations(video, 'url-recommendations');
+                } else {
+                    const error = await response.json();
+                    resultDiv.innerHTML = `<div class="glass rounded-lg p-6 text-red-500"><i class="fas fa-exclamation-circle mr-2"></i><strong>Error:</strong> ${error.error || 'Failed to fetch video info'}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="glass rounded-lg p-6 text-red-500"><i class="fas fa-exclamation-circle mr-2"></i><strong>Error:</strong> ${error.message}</div>`;
+            }
+        }
 
-                resultsDiv.innerHTML = songs.map(s => `
+        function clearUrlSearch() {
+            document.getElementById('youtube-url').value = '';
+            document.getElementById('url-result').innerHTML = '';
+        }
+
+        async function confirmDownload() {
+            if (!currentUrlVideo) {
+                alert('No video selected');
+                return;
+            }
+
+            const video = currentUrlVideo;
+            const resultDiv = document.getElementById('url-result');
+            resultDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl text-green-500"></i><p class="mt-3 text-gray-300">Downloading and converting to MP3...</p></div>';
+
+            try {
+                const response = await fetch('/stream-from-url', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ url: video.url })
+                });
+
+                if (response.ok) {
+                    const blob = await response.blob();
+                    resultDiv.innerHTML = `<div class="text-green-500 glass rounded-lg p-6"><i class="fas fa-check-circle text-3xl mb-2"></i><p class="mt-2 font-semibold">Download successful!</p><p class="text-sm text-gray-400 mt-1">"${video.title}" has been saved to your library.</p><button onclick="clearUrlSearch()" class="mt-4 bg-green-500 hover:bg-green-600 text-black font-bold py-2 px-4 rounded-lg transition"><i class="fa-solid fa-plus mr-2"></i>Download Another</button></div><div id="url-recommendations" class="mt-6"></div>`;
+                    document.getElementById('youtube-url').value = '';
+                    addToHistory(video); // Add to history after successful download
+                    loadRecommendations(video, 'url-recommendations');
+                    currentUrlVideo = null;
+                } else {
+                    const error = await response.json();
+                    resultDiv.innerHTML = `<div class="glass rounded-lg p-6 text-red-500"><i class="fas fa-exclamation-circle mr-2"></i><strong>Error:</strong> ${error.error || 'Failed to download'}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="glass rounded-lg p-6 text-red-500"><i class="fas fa-exclamation-circle mr-2"></i><strong>Error:</strong> ${error.message}</div>`;
+            }
+        }
+
+        // Allow Enter key to trigger search
+        document.getElementById('youtube-url')?.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') searchVideoFromUrl();
+        });
+
+        let allSearchResults = [];
+        let downloadedVideos = new Set();
+
+        async function loadDownloadedVideos() {
+            try {
+                const response = await fetch('/library');
+                const files = await response.json();
+                downloadedVideos.clear();
+                
+                for (const file of files) {
+                    // Extract video ID from metadata if available
+                    const metadataUrl = file.download_url.replace('.mp3', '.mp3.json');
+                    try {
+                        const metaResponse = await fetch(metadataUrl);
+                        if (metaResponse.ok) {
+                            // Just use the title to match - simpler approach
+                            downloadedVideos.add(file.title.toLowerCase());
+                        }
+                    } catch (e) {
+                        // Silently continue
+                    }
+                }
+            } catch (e) {
+                logger.error('Error loading downloaded videos:', e);
+            }
+        }
+
+        function isVideoDownloaded(song) {
+            return downloadedVideos.has(song.title.toLowerCase());
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        let currentRecommendations = [];
+
+        async function loadRecommendations(song, containerId = 'recommendations') {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+
+            container.innerHTML = '<div class="text-center p-6 text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Finding similar songs...</div>';
+
+            try {
+                const response = await fetch('/recommendations', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        id: song.id,
+                        url: song.url,
+                        title: song.title,
+                        uploader: song.uploader || ''
+                    })
+                });
+                const recommendations = await response.json();
+
+                if (!response.ok || !Array.isArray(recommendations) || recommendations.length === 0) {
+                    container.innerHTML = '<p class="text-sm text-gray-500">No similar songs found.</p>';
+                    return;
+                }
+
+                currentRecommendations = recommendations;
+                container.recommendationItems = recommendations;
+                container.innerHTML = `
+                    <h3 class="text-lg font-semibold mb-3">
+                        <i class="fa-solid fa-wand-magic-sparkles mr-2 text-purple-400"></i>Similar Songs
+                    </h3>
+                    <div class="flex items-center justify-between mb-3">
+                        <label class="text-sm text-gray-300 cursor-pointer">
+                            <input type="checkbox" id="${containerId}-select-all" onchange="toggleSelectAllRecommendations('${containerId}', this.checked)"
+                                class="mr-2 accent-green-500">
+                            Select all
+                        </label>
+                        <button id="${containerId}-download-selected" onclick="downloadSelectedRecommendations('${containerId}')"
+                            disabled
+                            class="bg-green-500 hover:bg-green-600 disabled:bg-gray-600 disabled:cursor-not-allowed text-black disabled:text-gray-300 font-bold py-2 px-4 rounded-lg transition">
+                            <i class="fa-solid fa-download mr-2"></i>Download Selected
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        ${recommendations.map((item, index) => `
+                            <div class="glass rounded-lg p-3 flex items-center gap-3">
+                                <input type="checkbox" class="recommendation-checkbox accent-green-500"
+                                    data-container="${escapeHtml(containerId)}" data-index="${index}"
+                                    onchange="updateSelectedRecommendationButtons('${containerId}')"
+                                    aria-label="Select ${escapeHtml(item.title)}">
+                                <img src="${escapeHtml(item.thumbnail)}" class="w-14 h-14 rounded object-cover shadow-lg" onerror="this.style.display='none'">
+                                <div class="flex-1 min-w-0">
+                                    <p class="font-medium text-white truncate">${escapeHtml(item.title)}</p>
+                                    ${item.uploader ? `<p class="text-xs text-gray-400 truncate">${escapeHtml(item.uploader)}</p>` : ''}
+                                    <a href="${escapeHtml(item.url)}" target="_blank" rel="noopener" class="text-xs text-red-400 hover:underline">
+                                        <i class="fa-brands fa-youtube mr-1"></i>View on YouTube
+                                    </a>
+                                </div>
+                                <button onclick="downloadRecommendedVideo(${index}, '${escapeHtml(containerId)}')"
+                                    class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-3 rounded-lg transition text-sm whitespace-nowrap">
+                                    <i class="fa-solid fa-download mr-1"></i>Download
+                                </button>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            } catch (error) {
+                container.innerHTML = `<p class="text-sm text-red-400">Could not load recommendations: ${escapeHtml(error.message)}</p>`;
+            }
+        }
+
+        function toggleSelectAllRecommendations(containerId, checked) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            container.querySelectorAll('.recommendation-checkbox').forEach(checkbox => {
+                checkbox.checked = checked;
+            });
+            updateSelectedRecommendationButtons(containerId);
+        }
+
+        function updateSelectedRecommendationButtons(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            const checkboxes = [...container.querySelectorAll('.recommendation-checkbox')];
+            const selectedCount = checkboxes.filter(checkbox => checkbox.checked).length;
+            const downloadButton = document.getElementById(containerId + '-download-selected');
+            const selectAll = document.getElementById(containerId + '-select-all');
+            if (downloadButton) {
+                downloadButton.disabled = selectedCount === 0;
+                downloadButton.innerHTML = selectedCount
+                    ? `<i class="fa-solid fa-download mr-2"></i>Download Selected (${selectedCount})`
+                    : '<i class="fa-solid fa-download mr-2"></i>Download Selected';
+            }
+            if (selectAll) {
+                selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+            }
+        }
+
+        async function downloadRecommendedVideo(index, containerId) {
+            const container = document.getElementById(containerId);
+            const item = container?.recommendationItems?.[index];
+            if (!item) return;
+            await downloadRecommendedVideos([item], containerId);
+        }
+
+        async function downloadSelectedRecommendations(containerId) {
+            const container = document.getElementById(containerId);
+            if (!container) return;
+            const selected = [...container.querySelectorAll('.recommendation-checkbox')]
+                .filter(checkbox => checkbox.checked)
+                .map(checkbox => container.recommendationItems[Number(checkbox.dataset.index)])
+                .filter(Boolean);
+            if (selected.length > 0) {
+                await downloadRecommendedVideos(selected, containerId);
+            }
+        }
+
+        async function downloadRecommendedVideos(items, containerId) {
+            const container = document.getElementById(containerId);
+            const downloadButton = document.getElementById(containerId + '-download-selected');
+            if (downloadButton) downloadButton.disabled = true;
+
+            let successCount = 0;
+            let failedCount = 0;
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                const statusId = containerId + '-download-status';
+                let status = document.getElementById(statusId);
+                if (!status) {
+                    status = document.createElement('div');
+                    status.id = statusId;
+                    status.className = 'text-sm text-gray-300 mt-3';
+                    container?.prepend(status);
+                }
+                status.innerHTML = `<i class="fas fa-spinner fa-spin mr-2"></i>Downloading ${i + 1} of ${items.length}: ${escapeHtml(item.title)}`;
+
+                try {
+                    const response = await fetch('/stream-from-url', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ url: item.url })
+                    });
+                    if (response.ok) {
+                        await response.blob();
+                        downloadedVideos.add(item.title.toLowerCase());
+                        successCount++;
+                        addToHistory(item);
+                    } else {
+                        const error = await response.json();
+                        console.error('Download failed:', error);
+                        failedCount++;
+                    }
+                } catch (error) {
+                    console.error('Download failed:', error);
+                    failedCount++;
+                }
+            }
+
+            const status = document.getElementById(containerId + '-download-status');
+            if (status) {
+                status.innerHTML = failedCount
+                    ? `<i class="fa-solid fa-circle-exclamation mr-2 text-yellow-400"></i>Downloaded ${successCount}; failed ${failedCount}.`
+                    : `<i class="fa-solid fa-circle-check mr-2 text-green-400"></i>Downloaded ${successCount} video${successCount === 1 ? '' : 's'} successfully.`;
+            }
+            await loadDownloadedVideos();
+            updateSelectedRecommendationButtons(containerId);
+        }
+
+        function renderSearchResults() {
+            const resultsDiv = document.getElementById('results');
+
+            let html = allSearchResults.map(s => {
+                const isDownloaded = isVideoDownloaded(s);
+                const downloadBtn = isDownloaded
+                    ? `<button class="bg-gray-500 text-white p-3 rounded-full opacity-100 shadow-xl cursor-not-allowed" title="Already downloaded">
+                        <i class="fa-solid fa-check"></i>
+                      </button>`
+                    : `<button onclick='downloadSearchSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
+                        class="bg-blue-500 hover:bg-blue-600 text-white p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
+                        <i class="fa-solid fa-download"></i>
+                      </button>`;
+                
+                return `
                     <div class="song-card p-3 rounded-lg flex items-center gap-4 transition group">
                         <img src="${s.thumbnail}" class="w-16 h-16 rounded object-cover shadow-lg">
                         <div class="flex-1">
@@ -81,13 +471,40 @@
                                 class="bg-green-500 hover:bg-green-600 text-black p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
                                 <i class="fa-solid fa-play"></i>
                             </button>
+                            ${downloadBtn}
                             <button onclick='deleteSearchSong(${JSON.stringify(s).replace(/'/g, "&apos;")})'
                                 class="bg-red-500 hover:bg-red-600 text-white p-3 rounded-full opacity-0 group-hover:opacity-100 transition shadow-xl">
                                 <i class="fa-solid fa-trash"></i>
                             </button>
                         </div>
                     </div>
-                `).join('');
+                `;
+            }).join('');
+
+            resultsDiv.innerHTML = html + '<div id="recommendations" class="mt-6"></div>';
+            if (allSearchResults.length > 0) {
+                loadRecommendations(allSearchResults[0], 'recommendations');
+            }
+        }
+
+        async function search() {
+            const q = document.getElementById('query').value;
+            if(!q) return;
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl text-green-500"></i><p class="mt-3 text-gray-300">Searching for videos...</p></div>';
+
+            try {
+                // Reload downloaded videos to get latest status
+                await loadDownloadedVideos();
+                
+                const res = await fetch(`/search?q=${encodeURIComponent(q)}`);
+                allSearchResults = await res.json();
+                
+                if (allSearchResults.length === 0) {
+                    resultsDiv.innerHTML = '<p class="text-gray-500">No video results found</p>';
+                } else {
+                    renderSearchResults();
+                }
             } catch (e) {
                 resultsDiv.innerHTML = `<p class="text-red-500">Error: ${e.message}</p>`;
             }
@@ -104,6 +521,58 @@
 
             // Update History
             addToHistory(song);
+        }
+
+        async function downloadSearchSong(song) {
+            // Check if already downloaded
+            if (isVideoDownloaded(song)) {
+                const resultsDiv = document.getElementById('results');
+                resultsDiv.innerHTML = `<div class="text-center p-10 text-yellow-500"><i class="fas fa-info-circle text-3xl mb-2"></i><p class="mt-2 font-semibold">Already Downloaded</p><p class="text-sm text-gray-400 mt-1">"${song.title}" is already in your library.</p></div>`;
+                setTimeout(() => {
+                    renderSearchResults();
+                }, 2000);
+                return;
+            }
+
+            const resultsDiv = document.getElementById('results');
+            const originalContent = resultsDiv.innerHTML;
+            
+            resultsDiv.innerHTML = '<div class="text-center p-10"><i class="fas fa-spinner fa-spin text-3xl text-blue-500"></i><p class="mt-3 text-gray-300">Downloading and converting to MP3...</p></div>';
+
+            try {
+                const response = await fetch('/stream-from-url', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ url: song.url })
+                });
+
+                if (response.ok) {
+                    await response.blob();
+                    addToHistory(song);
+                    // Mark as downloaded
+                    downloadedVideos.add(song.title.toLowerCase());
+                    // Show success message briefly
+                    resultsDiv.innerHTML = `<div class="text-center p-10 text-green-500"><i class="fas fa-check-circle text-3xl mb-2"></i><p class="mt-2 font-semibold">Download successful!</p><p class="text-sm text-gray-400 mt-1">"${song.title}" has been saved to your library.</p></div><div id="recommendations" class="mt-6"></div>`;
+                    loadRecommendations(song, 'recommendations');
+                    // Restore results after 2 seconds
+                    setTimeout(() => {
+                        renderSearchResults();
+                    }, 2000);
+                } else {
+                    const error = await response.json();
+                    resultsDiv.innerHTML = `<div class="text-red-500 text-center p-10"><i class="fas fa-exclamation-circle text-3xl mb-2"></i><p>Error: ${error.error || 'Failed to download'}</p></div>`;
+                    setTimeout(() => {
+                        renderSearchResults();
+                    }, 2000);
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="text-red-500 text-center p-10"><i class="fas fa-exclamation-circle text-3xl mb-2"></i><p>Error: ${error.message}</p></div>`;
+                setTimeout(() => {
+                    renderSearchResults();
+                }, 2000);
+            }
         }
 
         function addToHistory(song) {
